@@ -18,6 +18,7 @@ const io = new Server(server, {
     methods: ['GET', 'POST']
   }
 });
+app.set('io', io);
 
 const PORT = process.env.PORT || 3001;
 
@@ -94,10 +95,12 @@ io.on('connection', (socket) => {
     const game = await Game.findOne({ gameId });
     if (game) {
       game.playedTracks = [];
+      game.nextCardIndex = 0;
       if (newCards && newCards.length > 0) {
         game.cards = newCards;
       }
       await game.save();
+      io.to(gameId).emit('card-claimed', { claimedCount: 0, totalCards: game.cards.length });
     }
     io.to(gameId).emit('restarted-game');
   });
