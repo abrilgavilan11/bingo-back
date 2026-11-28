@@ -53,6 +53,14 @@ io.on('connection', (socket) => {
     }
   });
 
+  socket.on('register-player', async ({ gameId, cardId, playerName }) => {
+    if (!gameId || !cardId || !playerName) return;
+    const updatedWinners = await gameController.registerPlayerName(gameId, cardId, playerName);
+    updatedWinners.forEach((winner) => {
+      io.to(gameId).emit('winner-alert', winner);
+    });
+  });
+
   socket.on('draw-song', async ({ gameId, track }) => {
     io.to(gameId).emit('debug-log', `[Server] draw-song event received: ${track.title}`);
     await gameController.addPlayedTrack(gameId, track);

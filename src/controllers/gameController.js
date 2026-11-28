@@ -163,6 +163,47 @@ const addWinner = async (gameId, winnerData) => {
   }
 };
 
+const registerPlayerName = async (gameId, cardId, playerName) => {
+  try {
+    const cleanName = typeof playerName === 'string' ? playerName.trim() : '';
+    if (!cleanName || cleanName === 'Desconocido') return [];
+
+    await Game.updateOne(
+      { gameId, 'cards.id': cardId },
+      { $set: { 'cards.$.playerName': cleanName } }
+    );
+
+    // Si este cartón ya había ganado como 'Desconocido' antes de registrarse, actualizarlo
+    const game = await Game.findOne({ gameId });
+    if (!game) return [];
+
+    const updatedWinners = [];
+    let modified = false;
+
+    game.winners.forEach((winner) => {
+      if (winner.cardId === cardId && winner.playerName === 'Desconocido') {
+        winner.playerName = cleanName;
+        updatedWinners.push({
+          type: winner.type,
+          cardId: winner.cardId,
+          playerName: winner.playerName,
+          lineType: winner.lineType
+        });
+        modified = true;
+      }
+    });
+
+    if (modified) {
+      await game.save();
+    }
+
+    return updatedWinners;
+  } catch (error) {
+    console.error('Error registering player name:', error);
+    return [];
+  }
+};
+
 const clearWinners = async (gameId) => {
   try {
     await Game.updateOne({ gameId }, { $set: { winners: [] } });
@@ -245,10 +286,11 @@ const checkAutoWinners = async (gameId, logFunc = console.log) => {
           }
         }
         if (isFull) {
-          logFunc(`[checkAutoWinners] BINGO detectado para cartón ${card.id}`);
-          const winnerData = { type: 'BINGO', cardId: card.id, playerName: 'Desconocido', lineType: null };
-          game.winners.push(winnerData);
-          newWinners.push(winnerData);
+          const ownerName = card.playerName || 'Desconocido';
+          logFunc(`[checkAutoWinners] BINGO detectado para cartón ${card.id} (${ownerName})`);
+          const bingoWinner = { type: 'BINGO', cardId: card.id, playerName: ownerName, lineType: null };
+          game.winners.push(bingoWinner);
+          newWinners.push(bingoWinner);
         }
       }
 
@@ -269,10 +311,11 @@ const checkAutoWinners = async (gameId, logFunc = console.log) => {
         
         if (wonLine) {
           const lineType = getLineType(wonLineIndex, size);
-          logFunc(`[checkAutoWinners] LÍNEA detectada para cartón ${card.id} (Tipo: ${lineType})`);
-          const winnerData = { type: 'LÍNEA', cardId: card.id, playerName: 'Desconocido', lineType };
-          game.winners.push(winnerData);
-          newWinners.push(winnerData);
+          const ownerName = card.playerName || 'Desconocido';
+          logFunc(`[checkAutoWinners] LÍNEA detectada para cartón ${card.id} (${ownerName}, Tipo: ${lineType})`);
+          const lineaWinner = { type: 'LÍNEA', cardId: card.id, playerName: ownerName, lineType };
+          game.winners.push(lineaWinner);
+          newWinners.push(lineaWinner);
         }
       }
     }
@@ -303,6 +346,7 @@ module.exports = {
   getGameState,
   addPlayedTrack,
   addWinner,
+  registerPlayerName,
   clearWinners,
   checkAutoWinners
 };

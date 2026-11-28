@@ -10,6 +10,7 @@ const TrackSchema = new mongoose.Schema({
 
 const CardSchema = new mongoose.Schema({
   id: String,
+  playerName: String,
   tracks: [TrackSchema]
 }, { _id: false });
 
