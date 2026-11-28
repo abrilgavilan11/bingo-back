@@ -13,6 +13,7 @@ const createGameSession = async (req, res) => {
     const newGame = new Game({
       gameId,
       cards,
+      nextCardIndex: 0,
       gridSize,
       playedTracks: [],
       winners: []
@@ -47,15 +48,59 @@ const getCard = async (req, res) => {
   }
 };
 
+const claimCard = async (req, res) => {
+  try {
+    const { gameId } = req.params;
+
+    // Incremento atómico a nivel de documento: new:false devuelve el índice previo exclusivo para este request
+    const game = await Game.findOneAndUpdate(
+      { gameId, $expr: { $lt: ['$nextCardIndex', { $size: '$cards' }] } },
+      { $inc: { nextCardIndex: 1 } },
+      { new: false }
+    );
+
+    if (!game) {
+      const exists = await Game.exists({ gameId });
+      if (!exists) {
+        return res.status(404).json({ error: 'Sesión de juego no encontrada o expirada.' });
+      }
+      return res.status(409).json({
+        error: '¡Todos los cartones de esta sala ya fueron asignados! Pedile al animador que habilite más.'
+      });
+    }
+
+    const claimedIndex = game.nextCardIndex || 0;
+    const card = game.cards[claimedIndex];
+    const totalCards = game.cards.length;
+    const claimedCount = Math.min(claimedIndex + 1, totalCards);
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(gameId).emit('card-claimed', { claimedCount, totalCards });
+    }
+
+    res.json({
+      success: true,
+      cardId: card.id,
+      gridSize: game.gridSize
+    });
+  } catch (error) {
+    console.error('Error claiming card:', error);
+    res.status(500).json({ error: 'Error asignando cartón' });
+  }
+};
+
 const getGameState = async (gameId) => {
   try {
     const game = await Game.findOne({ gameId });
     if (!game) return null;
+    const cardsCount = game.cards.length;
     return {
       playedTracks: game.playedTracks,
       winners: game.winners,
       gridSize: game.gridSize,
-      cardsCount: game.cards.length
+      cardsCount,
+      claimedCount: Math.min(game.nextCardIndex || 0, cardsCount)
     };
   } catch (error) {
     console.error('Error getting game state:', error);
@@ -253,6 +298,7 @@ const checkAutoWinners = async (gameId, logFunc = console.log) => {
 
 module.exports = {
   createGameSession,
+  claimCard,
   getCard,
   getGameState,
   addPlayedTrack,
